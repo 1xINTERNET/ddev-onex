@@ -20,7 +20,7 @@ mkdir -p ~/.composer
 if [ ! -f ~/.composer/auth.json ]; then
     echo '{}' > ~/.composer/auth.json
 fi
-touch ~/.npmrc
+[ -e ~/.npmrc ] || (umask 077 && touch ~/.npmrc)
 
 # Symlink your local config into DDEV's homeadditions
 # Only replace if it's not already a symlink pointing to the right target.
@@ -46,15 +46,10 @@ if [ -z "$PERSONAL_ACCESS_TOKEN" ]; then
     fi
 fi
 
-# If still not set, try to get it from npm
+# If still not set, read it from ~/.npmrc (npm 9+ refuses to print tokens with "npm config get").
 if [ -z "$PERSONAL_ACCESS_TOKEN" ]; then
-    echo "Checking host's npm for an existing PERSONAL_ACCESS_TOKEN."
-    if command -v npm &> /dev/null; then
-        PERSONAL_ACCESS_TOKEN=$(npm config get //git.1xinternet.de/:_authToken 2>/dev/null || true)
-        if [ "$PERSONAL_ACCESS_TOKEN" = "null" ] || [ "$PERSONAL_ACCESS_TOKEN" = "undefined" ]; then
-            PERSONAL_ACCESS_TOKEN=""
-        fi
-    fi
+    echo "Checking host's ~/.npmrc for an existing PERSONAL_ACCESS_TOKEN."
+    PERSONAL_ACCESS_TOKEN=$(npmrc_get_token "$NPMRC_TARGET")
 fi
 
 # If it is set now, prompt the user to confirm.
@@ -86,22 +81,19 @@ if [ -z "$PERSONAL_ACCESS_TOKEN" ]; then
     exit 1
 fi
 
-# Setup token for NPM
-# Remove old token if exists to replace with new one, or just append
-# A simple append might create duplicates, so let's try to be a bit smarter or just append as requested
-sed_compat -i '/\/\/git.1xinternet.de\/.*:_authToken=/d' ~/.npmrc
-echo "//git.1xinternet.de/:_authToken=${PERSONAL_ACCESS_TOKEN}" >> ~/.npmrc
+# Setup token for NPM. Edits the symlink target, so a symlinked ~/.npmrc stays a symlink.
+npmrc_set_token "$NPMRC_TARGET" "$PERSONAL_ACCESS_TOKEN"
 
 # Configure NPM scoped registries.
 # Remove any existing entries for these scopes first to avoid duplicates and stale URLs.
-sed_compat -i '/@dxp:registry=/d' ~/.npmrc
-echo "@dxp:registry=https://git.1xinternet.de/api/v4/groups/392/-/packages/npm/" >> ~/.npmrc
+sed_compat -i '/@dxp:registry=/d' "$NPMRC_TARGET"
+echo "@dxp:registry=https://git.1xinternet.de/api/v4/groups/392/-/packages/npm/" >> "$NPMRC_TARGET"
 
-sed_compat -i '/@1xINTERNET:registry=/d' ~/.npmrc
-echo "@1xINTERNET:registry=https://git.1xinternet.de/api/v4/projects/1121/packages/npm/" >> ~/.npmrc
+sed_compat -i '/@1xINTERNET:registry=/d' "$NPMRC_TARGET"
+echo "@1xINTERNET:registry=https://git.1xinternet.de/api/v4/projects/1121/packages/npm/" >> "$NPMRC_TARGET"
 
-sed_compat -i '/@1xinternet:registry=/d' ~/.npmrc
-echo "@1xinternet:registry=https://git.1xinternet.de/api/v4/groups/4/-/packages/npm/" >> ~/.npmrc
+sed_compat -i '/@1xinternet:registry=/d' "$NPMRC_TARGET"
+echo "@1xinternet:registry=https://git.1xinternet.de/api/v4/groups/4/-/packages/npm/" >> "$NPMRC_TARGET"
 
 # Start the DDEV project (so containers run).
 ddev start

@@ -41,6 +41,35 @@ sed_compat() {
   esac
 }
 
+# npm token for the 1xINTERNET GitLab registries. The key on /api/v4/ is more specific than
+# the //git.1xinternet.de/ key in the Onyx theme's .npmrc, so npm uses it there too (#76).
+NPM_TOKEN_KEY='//git.1xinternet.de/api/v4/:_authToken'
+
+# Prints the GitLab token of an .npmrc: the /api/v4/ key first, then the old host-wide key.
+npmrc_get_token() {
+  local file="$1" key token
+  [ -f "$file" ] || return 0
+  for key in '//git\.1xinternet\.de/api/v4/:_authToken' '//git\.1xinternet\.de/:_authToken'; do
+    token=$(sed -n "s#^${key}[[:space:]]*=[[:space:]]*##p" "$file" | head -n 1)
+    case "$token" in
+      '' | '${'*) continue ;;
+    esac
+    printf '%s' "$token"
+    return 0
+  done
+}
+
+# Replaces every git.1xinternet.de token of an .npmrc with the /api/v4/ key. Other lines stay.
+npmrc_set_token() {
+  local file="$1" token="$2"
+  [ -e "$file" ] || (umask 077 && touch "$file")
+  sed_compat -i '/^\/\/git\.1xinternet\.de\/.*:_authToken/d' "$file"
+  if [ -s "$file" ] && [ -n "$(tail -c 1 "$file")" ]; then
+    echo >> "$file"
+  fi
+  echo "${NPM_TOKEN_KEY}=${token}" >> "$file"
+}
+
 # Cross-platform "date"
 date_compat() {
   case "$OSTYPE" in

@@ -19,6 +19,9 @@ setup() {
   mkdir -p $TESTDIR
   export PROJNAME=test-ddev-onex
   export DDEV_NON_INTERACTIVE=true
+  # The token tests write ~/.npmrc; keep the developer's own file.
+  export NPMRC_BACKUP="${BATS_TEST_TMPDIR}/npmrc.backup"
+  if [ -f ~/.npmrc ]; then cp ~/.npmrc "${NPMRC_BACKUP}"; fi
   ddev delete -Oy ${PROJNAME} >/dev/null 2>&1 || true
   cd "${TESTDIR}"
   ddev config --project-name=${PROJNAME}
@@ -30,6 +33,7 @@ teardown() {
   cd ${TESTDIR} || ( printf "unable to cd to ${TESTDIR}\n" && exit 1 )
   ddev delete -Oy ${PROJNAME} >/dev/null 2>&1
   [ "${TESTDIR}" != "" ] && rm -rf ${TESTDIR}
+  if [ -f "${NPMRC_BACKUP}" ]; then cat "${NPMRC_BACKUP}" > ~/.npmrc; else rm -f ~/.npmrc; fi
 }
 
 @test "1x-token-setup" {
@@ -37,7 +41,9 @@ teardown() {
   cd ${TESTDIR} || ( printf "unable to cd to ${TESTDIR}\n" && exit 1 )
   echo "# ddev get ${DIR} with project ${PROJNAME} in ${TESTDIR} ($(pwd))" >&3
   ddev get ${DIR}
+  rm -f ~/.npmrc
   DDEV_NON_INTERACTIVE=true PERSONAL_ACCESS_TOKEN=123 ddev 1x-token-setup
+  [ -n "$(find ~/.npmrc -perm 600)" ]
   run ddev exec "npm config get @dxp:registry"
     [ "$status" -eq 0 ]
     [ "$output" = "https://git.1xinternet.de/api/v4/groups/392/-/packages/npm/" ]
@@ -49,7 +55,22 @@ teardown() {
     [ "$output" = "https://git.1xinternet.de/api/v4/groups/4/-/packages/npm/" ]
   run ddev exec "grep '=123' ~/.npmrc"
     [ "$status" -eq 0 ]
-    [ "$output" = "//git.1xinternet.de/:_authToken=123" ]
+    [ "$output" = "//git.1xinternet.de/api/v4/:_authToken=123" ]
+ }
+
+@test "1x-token-setup moves the npm token of an existing ~/.npmrc to /api/v4/" {
+  set -eu -o pipefail
+  cd ${TESTDIR} || ( printf "unable to cd to ${TESTDIR}\n" && exit 1 )
+  ddev get ${DIR}
+  printf '%s\n' '//registry.npmjs.org/:_authToken=keep' '//git.1xinternet.de/:_authToken=old' > ~/.npmrc
+  # An empty Composer home, so the token comes from ~/.npmrc.
+  COMPOSER_HOME="${BATS_TEST_TMPDIR}/composer" DDEV_NON_INTERACTIVE=true ddev 1x-token-setup
+  run grep '^//git.1xinternet.de/' ~/.npmrc
+    [ "$status" -eq 0 ]
+    [ "$output" = "//git.1xinternet.de/api/v4/:_authToken=old" ]
+  run grep '^//registry.npmjs.org/' ~/.npmrc
+    [ "$status" -eq 0 ]
+    [ "$output" = "//registry.npmjs.org/:_authToken=keep" ]
  }
 
 @test "1x-pax-login" {
